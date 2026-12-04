@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "MediaBot",
+    "slug": "mediabot-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.mediabot.app",
+      "usesNonExemptEncryption": false,
+      "infoPlist": {
+        "NSUserActivityUsageDescription": "MediaBot needs Screen Time access to track and restrict app usage.",
+        "NSScreenTimeUsageDescription": "MediaBot uses Screen Time to enforce app usage limits.",
+        "UIBackgroundModes": ["fetch"]
+      }
+    },
+    "android": {
+      "package": "com.mediabot.app",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
+      ],
+      "usesCleartextTraffic": false
+    },
+    "plugins": [
+      "expo-notifications",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "API_BASE_URL": "http://localhost:5000",
+      "eas": { "projectId": "mediabot-mobile" }
+    }
+  }
+}

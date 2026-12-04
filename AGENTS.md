@@ -56,3 +56,9 @@ MediaBot does not claim to forcibly log users out of Instagram, Facebook, TikTok
 
 ## Tests
 Unit tests cover password hashing and the pure restriction-evaluation engine. Integration tests require a provisioned PostgreSQL database (`DATABASE_URL`).
+
+## Known production fixes needed (see AUDIT_REPORT.md)
+1. **Session persistence:** Express 4 does not await async `passport.deserializeUser`, making cross-request session restore racy. Upgrade to Express 5 or wrap `passport.session()` before production deployment.
+2. **Notification delivery:** Notifications are stored but never dispatched. Implement a background worker to send push/local notifications.
+3. **Migrations:** Commit `drizzle-kit` migration files (`./migrations/`) for reproducible schema deploys; currently `drizzle-kit push` is used ad-hoc.
+4. **Native enforcement:** Android (UsageStatsManager / Device Policy Manager / Accessibility) and iOS (FamilyControls / ManagedSettings / DeviceActivity) app-blocking require a React Native mobile client consuming this API; they cannot be implemented in the web backend alone.

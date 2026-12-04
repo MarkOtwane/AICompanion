@@ -3,19 +3,27 @@ import { Strategy as LocalStrategy } from "passport-local";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
-import { storage } from "./storage";
+import { storage as defaultStorage } from "./storage";
 import { hashPassword, comparePassword } from "./password";
 
 const PgSessionStore = connectPgSimple(session);
 
-export function setupAuth(app: any) {
+export function setupAuth(app: any, storage_ = defaultStorage) {
+  const sessionStore =
+    process.env.NODE_ENV === "test"
+      ? new session.MemoryStore()
+      : new PgSessionStore({ pool, createTableIfMissing: false });
+
   app.use(
     session({
-      store: new PgSessionStore({
-        pool,
-        createTableIfMissing: false,
-      }),
-      secret: process.env.SESSION_SECRET || "dev-secret-change-in-production",
+      store: sessionStore,
+      secret: (() => {
+        const secret = process.env.SESSION_SECRET;
+        if (!secret && process.env.NODE_ENV === "production") {
+          throw new Error("SESSION_SECRET must be set in production");
+        }
+        return secret || "dev-secret-change-in-production";
+      })(),
       resave: false,
       saveUninitialized: false,
       cookie: {
@@ -35,7 +43,7 @@ export function setupAuth(app: any) {
       { usernameField: "username" },
       async (username, password, done) => {
         try {
-          const user = await storage.getUserByUsername(username);
+          const user = await storage_.getUserByUsername(username);
           if (!user || !user.passwordHash) {
             return done(null, false, { message: "Invalid username or password" });
           }
@@ -57,7 +65,7 @@ export function setupAuth(app: any) {
 
   passport.deserializeUser(async (id: number, done) => {
     try {
-      const user = await storage.getUser(id);
+      const user = await storage_.getUser(id);
       if (!user) return done(null, false);
       // strip sensitive fields before attaching to session
       const { passwordHash, passwordResetToken, ...safeUser } = user;

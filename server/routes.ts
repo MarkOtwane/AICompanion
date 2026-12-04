@@ -4,7 +4,7 @@ import passport from "passport";
 import { z } from "zod";
 import crypto from "crypto";
 import rateLimit from "express-rate-limit";
-import { storage } from "./storage";
+import { storage as defaultStorage } from "./storage";
 import { requireAuth } from "./auth";
 import { hashPassword } from "./password";
 import { evaluateRestriction } from "./restriction";
@@ -28,6 +28,14 @@ const authLimiter = rateLimit({
   message: { message: "Too many authentication attempts, please try again later." },
 });
 
+function isSameDate(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
 function isUser(obj: unknown): obj is User {
   return (
     obj !== null &&
@@ -42,9 +50,13 @@ function sanitizeUser(user: User) {
   return rest;
 }
 
-export async function registerRoutes(app: Express): Promise<Server> {
-  app.use(apiLimiter);
-  app.use("/api/auth", authLimiter);
+export async function registerRoutes(app: Express, storage_ = defaultStorage): Promise<Server> {
+  // Rate limiting is disabled in the test environment so route-level
+  // integration tests are not throttled by the shared in-memory store.
+  if (process.env.NODE_ENV !== "test") {
+    app.use(apiLimiter);
+    app.use("/api/auth", authLimiter);
+  }
 
   // --- Authentication ---
 
@@ -60,20 +72,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const { username, email, password } = parse.data;
 
-      const existing = await storage.getUserByUsername(username);
+      const existing = await storage_.getUserByUsername(username);
       if (existing) {
         return res.status(409).json({ message: "Username already taken" });
       }
 
       if (email) {
-        const existingEmail = await storage.getUserByEmail(email);
+        const existingEmail = await storage_.getUserByEmail(email);
         if (existingEmail) {
           return res.status(409).json({ message: "Email already in use" });
         }
       }
 
       const passwordHash = await hashPassword(password);
-      const user = await storage.createUser({
+      const user = await storage_.createUser({
         username,
         email,
         passwordHash,
@@ -153,11 +165,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .json({ message: "If the account exists, a reset link has been sent" });
     }
 
-    const user = await storage.getUserByUsername(parsed.data.username);
+    const user = await storage_.getUserByUsername(parsed.data.username);
     if (user) {
       const token = crypto.randomBytes(32).toString("hex");
       const expires = new Date(Date.now() + 1000 * 60 * 60); // 1 hour
-      await storage.setResetToken(user.id, token, expires);
+      await storage_.setResetToken(user.id, token, expires);
 
       if (process.env.NODE_ENV !== "production") {
         return res.status(200).json({
@@ -179,7 +191,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .object({ token: z.string().min(1), password: z.string().min(8) })
         .parse(req.body);
 
-      const user = await storage.getUserByResetToken(token);
+      const user = await storage_.getUserByResetToken(token);
       if (!user) {
         return res
           .status(400)
@@ -187,8 +199,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const passwordHash = await hashPassword(password);
-      await storage.updateUser(user.id, { passwordHash });
-      await storage.clearResetToken(user.id);
+      await storage_.updateUser(user.id, { passwordHash });
+      await storage_.clearResetToken(user.id);
 
       return res.status(200).json({ message: "Password reset successful" });
     } catch (error) {
@@ -201,8 +213,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // --- App management ---
   app.get("/api/applications", requireAuth, async (req, res) => {
-    await storage.seedDefaultApplications();
-    const apps = await storage.getApplications();
+    await storage_.seedDefaultApplications();
+    const apps = await storage_.getApplications();
     return res.status(200).json({ applications: apps });
   });
 
@@ -210,7 +222,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const apps = await storage.getUserApplications(req.user.id);
+    const apps = await storage_.getUserApplications(req.user.id);
     return res.status(200).json({ userApplications: apps });
   });
 
@@ -229,7 +241,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .parse(req.body);
 
-    const ua = await storage.upsertUserApplication(req.user.id, appId, {
+    const ua = await storage_.upsertUserApplication(req.user.id, appId, {
       dailyLimitMinutes,
       allowedStart,
       allowedEnd,
@@ -246,7 +258,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Unauthorized" });
       }
       const appId = Number(req.params.appId);
-      await storage.deleteUserApplication(req.user.id, appId);
+      await storage_.deleteUserApplication(req.user.id, appId);
       return res.status(200).json({ message: "Removed" });
     }
   );
@@ -265,7 +277,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       .parse(req.body);
 
     const usageDate = date ? new Date(date) : new Date();
-    const record = await storage.recordUsage(
+    const record = await storage_.recordUsage(
       req.user.id,
       appId,
       usageDate,
@@ -278,7 +290,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const usage = await storage.getUsageByUserAndDate(req.user.id, new Date());
+    const usage = await storage_.getUsageByUserAndDate(req.user.id, new Date());
     return res.status(200).json({ usage });
   });
 
@@ -289,7 +301,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { start, end } = z
       .object({ start: z.string(), end: z.string() })
       .parse(req.query);
-    const usage = await storage.getUsageByUserAndRange(
+    const usage = await storage_.getUsageByUserAndRange(
       req.user.id,
       new Date(start),
       new Date(end)
@@ -305,7 +317,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { date } = z
       .object({ date: z.string().optional() })
       .parse(req.query);
-    const summary = await storage.getDashboardSummary(
+    const summary = await storage_.getDashboardSummary(
       req.user.id,
       date ? new Date(date) : new Date()
     );
@@ -324,18 +336,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
     const [pause, override] = await Promise.all([
-      storage.getUserPause(userId),
-      storage.getEmergencyOverride(userId),
+      storage_.getUserPause(userId),
+      storage_.getEmergencyOverride(userId),
     ]);
 
     const isPaused = !!pause?.isPaused && (!!pause.expiresAt ? new Date(pause.expiresAt) > now : true);
     const isOverrideActive = !!override;
 
-    const userApps = await storage.getUserApplications(userId);
-    const usage = await storage.getUsageByUserAndDate(userId, today);
+    const userApps = await storage_.getUserApplications(userId);
+    const usage = await storage_.getUsageByUserAndDate(userId, today);
     const usageByApp = new Map(usage.map((u) => [u.appId, u.minutesUsed]));
 
-    const apps = await storage.getApplications();
+    const apps = await storage_.getApplications();
     const appMap = new Map(apps.map((a) => [a.id, a]));
 
     const inputs = userApps.map((ua) => {
@@ -358,12 +370,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
       currentTime,
     });
 
+    // --- Gaming limit enforcement ---
+    const gamingConfig = await storage_.getGamingConfig(userId);
+    const weekStart = new Date(today);
+    weekStart.setDate(today.getDate() - today.getDay());
+    const gamingSessions = await storage_.getGamingSessionsByUser(
+      userId,
+      weekStart,
+      today
+    );
+    const todayGaming = gamingSessions.filter(
+      (s) => isSameDate(s.startedAt, today)
+    );
+    const todayGamingMinutes = todayGaming.reduce(
+      (acc, s) => acc + s.minutes,
+      0
+    );
+    const weekGamingMinutes = gamingSessions.reduce(
+      (acc, s) => acc + s.minutes,
+      0
+    );
+    const activeGaming = await storage_.getActiveGamingSession(userId);
+    const sessionLimitReached =
+      gamingConfig?.sessionLimitMinutes != null &&
+      activeGaming &&
+      Date.now() - activeGaming.startedAt.getTime() >=
+        gamingConfig.sessionLimitMinutes * 60 * 1000;
+    const dailyLimitReached =
+      gamingConfig?.dailyLimitMinutes != null &&
+      todayGamingMinutes >= gamingConfig.dailyLimitMinutes;
+    const weeklyLimitReached =
+      gamingConfig?.weeklyLimitMinutes != null &&
+      weekGamingMinutes >= gamingConfig.weeklyLimitMinutes;
+    const breakDue =
+      gamingConfig?.mandatoryBreakMinutes != null &&
+      activeGaming &&
+      Date.now() - activeGaming.startedAt.getTime() >=
+        gamingConfig.mandatoryBreakMinutes * 60 * 1000;
+
     return res.status(200).json({
       isPaused,
       isOverrideActive,
       override,
       pause,
       restrictions,
+      gaming: {
+        enabled: !!gamingConfig?.isEnabled,
+        config: gamingConfig,
+        todayGamingMinutes,
+        weekGamingMinutes,
+        dailyLimitReached,
+        weeklyLimitReached,
+        sessionLimitReached,
+        breakDue,
+        activeSession: activeGaming,
+        restricted:
+          !!gamingConfig?.isEnabled &&
+          !isPaused &&
+          !isOverrideActive &&
+          (dailyLimitReached || weeklyLimitReached || sessionLimitReached),
+      },
     });
   });
 
@@ -378,13 +444,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    const override = await storage.createEmergencyOverride({
+    const override = await storage_.createEmergencyOverride({
       userId: req.user.id,
       reason,
       expiresAt: new Date(expiresAt),
     });
 
-    await storage.createAuditLog({
+    await storage_.createAuditLog({
       userId: req.user.id,
       action: "emergency_override",
       details: `Reason: ${reason}. Expires: ${expiresAt}`,
@@ -398,9 +464,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const active = await storage.getEmergencyOverride(req.user.id);
+    const active = await storage_.getEmergencyOverride(req.user.id);
     if (active) {
-      await storage.revokeEmergencyOverride(active.id);
+      await storage_.revokeEmergencyOverride(active.id);
     }
     return res.status(200).json({ message: "Override revoked" });
   });
@@ -409,7 +475,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const override = await storage.getEmergencyOverride(req.user.id);
+    const override = await storage_.getEmergencyOverride(req.user.id);
     return res.status(200).json({ override });
   });
 
@@ -426,14 +492,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    await storage.upsertUserPause(req.user.id, {
+    await storage_.upsertUserPause(req.user.id, {
       userId: req.user.id,
       isPaused,
       expiresAt: expiresAt ? new Date(expiresAt) : undefined,
       reason,
     });
 
-    await storage.createAuditLog({
+    await storage_.createAuditLog({
       userId: req.user.id,
       action: isPaused ? "pause" : "resume",
       details: reason || "",
@@ -447,7 +513,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const pause = await storage.getUserPause(req.user.id);
+    const pause = await storage_.getUserPause(req.user.id);
     return res.status(200).json({ pause });
   });
 
@@ -456,7 +522,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const activities = await storage.getActivities(req.user.id);
+    const activities = await storage_.getActivities(req.user.id);
     return res.status(200).json({ activities });
   });
 
@@ -478,7 +544,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    const activity = await storage.createActivity({
+    const activity = await storage_.createActivity({
       userId: req.user.id,
       ...data,
     });
@@ -490,7 +556,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const id = Number(req.params.id);
-    const activity = await storage.getActivityById(id);
+    const activity = await storage_.getActivityById(id);
     if (!activity || activity.userId !== req.user.id) {
       return res.status(404).json({ message: "Activity not found" });
     }
@@ -508,7 +574,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         isActive: z.boolean().optional(),
       })
       .parse(req.body);
-    const updated = await storage.updateActivity(id, data);
+    const updated = await storage_.updateActivity(id, data);
     return res.status(200).json({ activity: updated });
   });
 
@@ -517,11 +583,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const id = Number(req.params.id);
-    const activity = await storage.getActivityById(id);
+    const activity = await storage_.getActivityById(id);
     if (!activity || activity.userId !== req.user.id) {
       return res.status(404).json({ message: "Activity not found" });
     }
-    await storage.deleteActivity(id);
+    await storage_.deleteActivity(id);
     return res.status(200).json({ message: "Deleted" });
   });
 
@@ -531,18 +597,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const activityId = Number(req.params.id);
-    const activity = await storage.getActivityById(activityId);
+    const activity = await storage_.getActivityById(activityId);
     if (!activity || activity.userId !== req.user.id) {
       return res.status(404).json({ message: "Activity not found" });
     }
 
     // Only one active session per activity at a time
-    const active = await storage.getActiveSession(activityId);
+    const active = await storage_.getActiveSession(activityId);
     if (active) {
       return res.status(409).json({ message: "Session already in progress" });
     }
 
-    const session = await storage.createActivitySession({
+    const session = await storage_.createActivitySession({
       activityId,
       startedAt: new Date(),
     });
@@ -561,11 +627,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .object({ elapsedMinutes: z.coerce.number().int().nonnegative() })
         .parse(req.body);
 
-      const session = await storage.endActivitySession(sessionId, elapsedMinutes);
+      const session = await storage_.endActivitySession(sessionId, elapsedMinutes);
       if (!session) {
         return res.status(404).json({ message: "Session not found" });
       }
-      const activity = await storage.getActivityById(session.activityId);
+      const activity = await storage_.getActivityById(session.activityId);
       if (!activity || activity.userId !== req.user.id) {
         return res.status(404).json({ message: "Not authorized" });
       }
@@ -588,17 +654,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .parse(req.body);
 
-      const allSessions = await storage.getActivitySessionsByUser(req.user.id);
+      const allSessions = await storage_.getActivitySessionsByUser(req.user.id);
       const found = allSessions.find((s) => s.id === sessionId);
       if (!found) {
         return res.status(404).json({ message: "Session not found" });
       }
-      const activity = await storage.getActivityById(found.activityId);
+      const activity = await storage_.getActivityById(found.activityId);
       if (!activity || activity.userId !== req.user.id) {
         return res.status(403).json({ message: "Not authorized" });
       }
 
-      const updated = await storage.verifyActivitySession(
+      const updated = await storage_.verifyActivitySession(
         sessionId,
         method,
         evidence
@@ -614,7 +680,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { start, end } = z
       .object({ start: z.string().optional(), end: z.string().optional() })
       .parse(req.query);
-    const sessions = await storage.getActivitySessionsByUser(
+    const sessions = await storage_.getActivitySessionsByUser(
       req.user.id,
       start ? new Date(start) : undefined,
       end ? new Date(end) : undefined
@@ -627,7 +693,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const config = await storage.getGamingConfig(req.user.id);
+    const config = await storage_.getGamingConfig(req.user.id);
     return res.status(200).json({ config });
   });
 
@@ -645,7 +711,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    const config = await storage.upsertGamingConfig(req.user.id, data);
+    const config = await storage_.upsertGamingConfig(req.user.id, data);
     return res.status(200).json({ config });
   });
 
@@ -657,12 +723,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       req.body
     );
 
-    const active = await storage.getActiveGamingSession(req.user.id);
+    const active = await storage_.getActiveGamingSession(req.user.id);
     if (active) {
       return res.status(409).json({ message: "Gaming session already in progress" });
     }
 
-    const session = await storage.createGamingSession({
+    const session = await storage_.createGamingSession({
       userId: req.user.id,
       appId: appId ?? null,
       startedAt: new Date(),
@@ -682,7 +748,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    const session = await storage.endGamingSession(
+    const session = await storage_.endGamingSession(
       sessionId,
       minutes,
       breakReminders
@@ -703,7 +769,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { start, end } = z
       .object({ start: z.string().optional(), end: z.string().optional() })
       .parse(req.query);
-    const sessions = await storage.getGamingSessionsByUser(
+    const sessions = await storage_.getGamingSessionsByUser(
       req.user.id,
       start ? new Date(start) : undefined,
       end ? new Date(end) : undefined
@@ -720,12 +786,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { analyzeUsage } = await import("./coach");
 
     const today = new Date();
-    const summary = await storage.getDashboardSummary(req.user.id, today);
+    const summary = await storage_.getDashboardSummary(req.user.id, today);
 
-    const userApps = await storage.getUserApplications(req.user.id);
-    const usage = await storage.getUsageByUserAndDate(req.user.id, today);
+    const userApps = await storage_.getUserApplications(req.user.id);
+    const usage = await storage_.getUsageByUserAndDate(req.user.id, today);
     const usageByApp = new Map(usage.map((u) => [u.appId, u.minutesUsed]));
-    const apps = await storage.getApplications();
+    const apps = await storage_.getApplications();
     const appMap = new Map(apps.map((a) => [a.id, a]));
 
     const appUsage: Array<{
@@ -748,8 +814,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
     });
 
-    const userActivities = await storage.getActivities(req.user.id);
-    const gamingConfig = await storage.getGamingConfig(req.user.id);
+    const userActivities = await storage_.getActivities(req.user.id);
+    const gamingConfig = await storage_.getGamingConfig(req.user.id);
 
     const analysis = await analyzeUsage(
       summary,
@@ -767,12 +833,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     const { period = "daily" } = z.object({ period: z.string().optional() }).parse(req.query);
     const today = new Date();
-    const summary = await storage.getDashboardSummary(req.user.id, today);
+    const summary = await storage_.getDashboardSummary(req.user.id, today);
 
     const start = period === "weekly" ? new Date(Date.now() - 6 * 24 * 60 * 60 * 1000) : today;
-    const usage = await storage.getUsageByUserAndRange(req.user.id, start, today);
-    const sessions = await storage.getActivitySessionsByUser(req.user.id, start, today);
-    const gaming = await storage.getGamingSessionsByUser(req.user.id, start, today);
+    const usage = await storage_.getUsageByUserAndRange(req.user.id, start, today);
+    const sessions = await storage_.getActivitySessionsByUser(req.user.id, start, today);
+    const gaming = await storage_.getGamingSessionsByUser(req.user.id, start, today);
 
     const totalGamingMinutes = gaming.reduce((acc, s) => acc + s.minutes, 0);
     const verifiedSessions = sessions.filter((s) => s.verified);
@@ -803,7 +869,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const { unread } = z.object({ unread: z.coerce.boolean().optional() }).parse(req.query);
-    const notifications = await storage.getNotificationsByUser(req.user.id, unread === true);
+    const notifications = await storage_.getNotificationsByUser(req.user.id, unread === true);
     return res.status(200).json({ notifications });
   });
 
@@ -829,7 +895,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       })
       .parse(req.body);
 
-    const notification = await storage.createNotification({
+    const notification = await storage_.createNotification({
       userId: req.user.id,
       ...data,
       scheduledFor: new Date(data.scheduledFor),
@@ -842,7 +908,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const id = Number(req.params.id);
-    await storage.markNotificationRead(id);
+    await storage_.markNotificationRead(id);
     return res.status(200).json({ message: "Marked read" });
   });
 
@@ -851,7 +917,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const notifications = await storage.getUnsentNotifications();
+    const notifications = await storage_.getUnsentNotifications();
     return res.status(200).json({ notifications });
   });
 
@@ -860,7 +926,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(401).json({ message: "Unauthorized" });
     }
     const id = Number(req.params.id);
-    await storage.markNotificationSent(id);
+    await storage_.markNotificationSent(id);
     return res.status(200).json({ message: "Marked sent" });
   });
 
@@ -872,19 +938,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const userId = req.user.id;
     const [user, settings, apps, usage, activities, sessions, gaming, gamingSessions, notifications, audit] =
       await Promise.all([
-        storage.getUser(userId).then((u) => (u ? sanitizeUser(u) : null)),
-        storage.getUserSettings(userId),
-        storage.getUserApplications(userId),
-        storage.getUsageByUserAndRange(userId, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000), new Date()),
-        storage.getActivities(userId),
-        storage.getActivitySessionsByUser(userId),
-        storage.getGamingConfig(userId),
-        storage.getGamingSessionsByUser(userId),
-        storage.getNotificationsByUser(userId),
-        storage.getAuditLogsByUser(userId, 200),
+        storage_.getUser(userId).then((u) => (u ? sanitizeUser(u) : null)),
+        storage_.getUserSettings(userId),
+        storage_.getUserApplications(userId),
+        storage_.getUsageByUserAndRange(userId, new Date(Date.now() - 90 * 24 * 60 * 60 * 1000), new Date()),
+        storage_.getActivities(userId),
+        storage_.getActivitySessionsByUser(userId),
+        storage_.getGamingConfig(userId),
+        storage_.getGamingSessionsByUser(userId),
+        storage_.getNotificationsByUser(userId),
+        storage_.getAuditLogsByUser(userId, 200),
       ]);
 
-    await storage.createAuditLog({
+    await storage_.createAuditLog({
       userId,
       action: "data_export",
       details: "User requested full data export",
@@ -911,13 +977,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    await storage.createAuditLog({
+    await storage_.createAuditLog({
       userId: req.user.id,
       action: "account_deletion",
       details: "Account deleted by user",
       ipAddress: req.ip,
     });
-    await storage.deleteUser(req.user.id);
+    await storage_.deleteUser(req.user.id);
     res.clearCookie("connect.sid");
     return res.status(200).json({ message: "Account deleted" });
   });
