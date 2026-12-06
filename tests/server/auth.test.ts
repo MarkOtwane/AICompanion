@@ -82,6 +82,7 @@ describe("Auth integration (mock storage)", () => {
 
   it("returns me after login (session persists)", async () => {
     const agent = request.agent(app);
+    console.log("[TEST] Using app with stack length:", app._router?.stack?.length);
     const hash = await hashPasswordHelper("Secret1234!");
     await storage.createUser({ username: "frank", passwordHash: hash });
     console.log("[TEST] storage instanceId:", storage.instanceId, "users:", storage.users.length);

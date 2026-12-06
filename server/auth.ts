@@ -81,6 +81,7 @@ function awaitPassportSession(storage_: any) {
 }
 
 export function setupAuth(app: any, storage_ = defaultStorage) {
+  console.log("[SETUP_AUTH] Called with storage instanceId:", storage_.instanceId);
   const sessionStore =
     process.env.NODE_ENV === "test"
       ? new DebugMemoryStore()
@@ -152,6 +153,21 @@ app.use((req, res, next) => {
 
   passport.serializeUser((user: any, done) => {
     done(null, user.id);
+  });
+
+  passport.deserializeUser(async (id: number, done) => {
+    console.log("[DESERIALIZE] Called with id:", id, "storage_ instanceId:", storage_.instanceId, "storage_ users:", storage_.users.length, "storage_ user[0]:", storage_.users[0]?.username);
+    try {
+      const user = await storage_.getUser(id);
+      console.log("[DESERIALIZE] Found user:", user?.username, "id:", user?.id);
+      if (!user) {
+        return done(null, false);
+      }
+      const { passwordHash, passwordResetToken, ...safeUser } = user;
+      done(null, safeUser);
+    } catch (err) {
+      done(err);
+    }
   });
 }
 
