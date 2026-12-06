@@ -5,10 +5,6 @@ import { vi, afterEach } from "vitest";
 const sessions = new Map<string, string>();
 
 function getSessionId(sql: string, params?: any[]): string | null {
-  // connect-pg-simple uses: SELECT sess FROM session WHERE sid = $1
-  // or: INSERT INTO session (sid, sess, expire) VALUES ($1, $2, $3)
-  // or: UPDATE session SET sess = $1, expire = $2 WHERE sid = $3
-  // or: DELETE FROM session WHERE sid = $1
   const match = String(sql).match(/\$(\d+)/);
   if (!match) return null;
   const paramIndex = parseInt(match[1], 10) - 1;
@@ -19,10 +15,12 @@ const fakePool = {
   query: vi.fn(async (sql: string, params?: any[]) => {
     const s = String(sql).trimStart().toUpperCase();
     const sid = getSessionId(sql, params);
+    console.log(`[SESSION STORE] ${s.split(' ')[0]} sid=${sid} sessions=${sessions.size}`);
 
     if (s.startsWith("SELECT")) {
       if (sid && sessions.has(sid)) {
-        return { rows: [{ sess: sessions.get(sid) }] };
+        const sess = sessions.get(sid);
+        return { rows: [{ sess }] };
       }
       return { rows: [] };
     }
@@ -58,11 +56,9 @@ if (!process.env.DATABASE_URL) {
   process.env.DATABASE_URL = "postgresql://fake:fake@localhost:5432/fake";
 }
 
-// Rate limiting is disabled in the test environment.
 process.env.NODE_ENV = "test";
 process.env.SESSION_SECRET = "test-secret-do-not-use-in-production";
 
-// Reset sessions between tests
 afterEach(() => {
   sessions.clear();
 });
