@@ -86,29 +86,48 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
       ? new DebugMemoryStore()
       : new PgSessionStore({ pool, createTableIfMissing: false });
 
-  app.use(
-    session({
-      store: sessionStore,
-      secret: (() => {
-        const secret = process.env.SESSION_SECRET;
-        if (!secret && process.env.NODE_ENV === "production") {
-          throw new Error("SESSION_SECRET must be set in production");
-        }
-        return secret || "dev-secret-change-in-production";
-      })(),
-      resave: false,
-      saveUninitialized: false,
-      cookie: {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
-      },
-    })
-  );
+  const sessionMiddleware = session({
+    store: sessionStore,
+    secret: (() => {
+      const secret = process.env.SESSION_SECRET;
+      if (!secret && process.env.NODE_ENV === "production") {
+        throw new Error("SESSION_SECRET must be set in production");
+      }
+      return secret || "dev-secret-change-in-production";
+    })(),
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 1000 * 60 * 60 * 24 * 7, // 7 days
+    },
+  });
 
-  app.use(passport.initialize());
-  app.use(awaitPassportSession(storage_));
+  app.use((req, res, next) => {
+    console.log("[SESSION_MIDDLEWARE] Before session, Cookie:", req.headers.cookie);
+    sessionMiddleware(req, res, (err) => {
+      console.log("[SESSION_MIDDLEWARE] After session, sessionID:", req.sessionID, "session:", req.session ? "exists" : "none", "err:", err);
+      next(err);
+    });
+  });
+
+app.use((req, res, next) => {
+  console.log("[PASSPORT_INIT] Before passport.initialize");
+  passport.initialize()(req, res, (err) => {
+    console.log("[PASSPORT_INIT] After passport.initialize, err:", err);
+    next(err);
+  });
+});
+
+app.use((req, res, next) => {
+  console.log("[BEFORE_AWAIT] About to call awaitPassportSession");
+  awaitPassportSession(storage_)(req, res, (err) => {
+    console.log("[AFTER_AWAIT] awaitPassportSession done, err:", err);
+    next(err);
+  });
+});
 
   passport.use(
     new LocalStrategy(
@@ -137,7 +156,7 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
 }
 
 export function requireAuth(req: any, res: any, next: any) {
-  console.log("[REQUIRE_AUTH] isAuthenticated:", req.isAuthenticated(), "user:", req.user ? req.user.username : "none");
+  console.log("[REQUIRE_AUTH] isAuthenticated:", req.isAuthenticated(), "user:", req.user ? req.user.username : "none", "path:", req.path);
   if (!req.isAuthenticated() || !req.user) {
     return res.status(401).json({ message: "Unauthorized" });
   }
