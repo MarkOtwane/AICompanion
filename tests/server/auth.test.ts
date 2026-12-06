@@ -10,6 +10,12 @@ function makeApp(storage: MockStorage) {
   const app = express();
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
+  
+  app.use((req, res, next) => {
+    console.log("[MAKEAPP] Request:", req.method, req.path, "Cookie:", req.headers.cookie);
+    next();
+  });
+  
   setupAuth(app, storage);
   registerRoutes(app, storage);
   return app;
@@ -92,6 +98,11 @@ describe("Auth integration (mock storage)", () => {
       .get("/api/auth/me")
       .set("Cookie", cookie);
     console.log("[TEST] Me direct response status:", meDirect.status, "body:", meDirect.body);
+    
+    // Test without cookie
+    console.log("[TEST] Making me request without cookie...");
+    const meNoCookie = await request(app).get("/api/auth/me");
+    console.log("[TEST] Me no-cookie response status:", meNoCookie.status, "body:", meNoCookie.body);
     
     expect(me.status).toBe(200);
     expect(me.body.user.username).toBe("frank");

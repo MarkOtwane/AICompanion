@@ -126,9 +126,9 @@ export async function registerRoutes(app: Express, storage_ = defaultStorage): P
             .status(401)
             .json({ message: info?.message || "Invalid credentials" });
         }
-        console.log("[LOGIN] Before req.login, session:", req.session);
+        console.log("[LOGIN] Before req.login, sessionID:", req.sessionID, "session:", req.session);
         req.login(user, (loginErr: Error | null) => {
-          console.log("[LOGIN] After req.login, session:", req.session);
+          console.log("[LOGIN] After req.login, sessionID:", req.sessionID, "session:", req.session);
           if (loginErr) {
             return res.status(500).json({ message: "Login failed" });
           }

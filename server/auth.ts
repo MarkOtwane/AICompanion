@@ -8,6 +8,44 @@ import { hashPassword, comparePassword } from "./password";
 
 const PgSessionStore = connectPgSimple(session);
 
+class DebugMemoryStore extends session.MemoryStore {
+  constructor() {
+    super();
+    this.sessions = new Map();
+  }
+  
+  get(sid: string, callback: (err: any, sess?: any) => void) {
+    console.log("[MEMORY_STORE] GET:", sid);
+    const sess = this.sessions.get(sid);
+    callback(null, sess);
+  }
+  
+  set(sid: string, sess: any, callback?: (err?: any) => void) {
+    console.log("[MEMORY_STORE] SET:", sid, "passport:", sess?.passport);
+    this.sessions.set(sid, sess);
+    callback?.(null);
+  }
+  
+  destroy(sid: string, callback?: (err?: any) => void) {
+    console.log("[MEMORY_STORE] DESTROY:", sid);
+    this.sessions.delete(sid);
+    callback?.(null);
+  }
+  
+  all(callback: (err: any, sessions?: any[]) => void) {
+    callback(null, Array.from(this.sessions.entries()));
+  }
+  
+  clear(callback?: (err?: any) => void) {
+    this.sessions.clear();
+    callback?.(null);
+  }
+  
+  length(callback: (err: any, length: number) => void) {
+    callback(null, this.sessions.size);
+  }
+}
+
 function awaitPassportSession(storage_: any) {
   return (req: any, res: any, next: any) => {
     try {
@@ -45,7 +83,7 @@ function awaitPassportSession(storage_: any) {
 export function setupAuth(app: any, storage_ = defaultStorage) {
   const sessionStore =
     process.env.NODE_ENV === "test"
-      ? new session.MemoryStore()
+      ? new DebugMemoryStore()
       : new PgSessionStore({ pool, createTableIfMissing: false });
 
   app.use(
