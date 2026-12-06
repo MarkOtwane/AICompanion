@@ -49,6 +49,7 @@ class DebugMemoryStore extends session.MemoryStore {
 function awaitPassportSession(storage_: any) {
   return (req: any, res: any, next: any) => {
     try {
+      console.log("[AWAIT_SESSION] passport._deserializeUser:", passport._deserializeUser ? "exists" : "none");
       passport.session()(req, res, async (err: any) => {
         if (err) return next(err);
         console.log("[AWAIT_SESSION] Session ID:", req.sessionID, "Session:", JSON.stringify(req.session));
@@ -154,6 +155,9 @@ app.use((req, res, next) => {
   passport.serializeUser((user: any, done) => {
     done(null, user.id);
   });
+
+  // Clear any existing deserializers (important for test isolation where setupAuth is called multiple times)
+  (passport as any)._deserializers = [];
 
   passport.deserializeUser(async (id: number, done) => {
     console.log("[DESERIALIZE] Called with id:", id, "storage_ instanceId:", storage_.instanceId, "storage_ users:", storage_.users.length, "storage_ user[0]:", storage_.users[0]?.username);
