@@ -8,6 +8,11 @@ app.set("trust proxy", 1);
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
+app.use((req, res, next) => {
+  console.log("[INDEX] Request:", req.method, req.path, "Cookie:", req.headers.cookie);
+  next();
+});
+
 // Authentication / session middleware
 setupAuth(app);
 
@@ -45,6 +50,7 @@ app.use((req, res, next) => {
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    console.error("[ERROR_HANDLER]", err);
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 

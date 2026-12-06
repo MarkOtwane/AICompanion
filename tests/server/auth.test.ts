@@ -80,9 +80,19 @@ describe("Auth integration (mock storage)", () => {
     await storage.createUser({ username: "frank", passwordHash: hash });
     console.log("[TEST] storage instanceId:", storage.instanceId, "users:", storage.users.length);
     const loginRes = await agent.post("/api/auth/login").send({ username: "frank", password: "Secret1234!" });
-    console.log("[TEST] Login response:", loginRes.body);
+    console.log("[TEST] Login response status:", loginRes.status, "cookie:", loginRes.headers["set-cookie"]);
+    console.log("[TEST] Making me request with agent...");
     const me = await agent.get("/api/auth/me");
-    console.log("[TEST] Me response:", me.body);
+    console.log("[TEST] Me response status:", me.status, "body:", me.body);
+    
+    // Also test with direct request using the cookie
+    const cookie = loginRes.headers["set-cookie"];
+    console.log("[TEST] Making me request with direct request and cookie...");
+    const meDirect = await request(app)
+      .get("/api/auth/me")
+      .set("Cookie", cookie);
+    console.log("[TEST] Me direct response status:", meDirect.status, "body:", meDirect.body);
+    
     expect(me.status).toBe(200);
     expect(me.body.user.username).toBe("frank");
   });

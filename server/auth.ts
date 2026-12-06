@@ -10,30 +10,35 @@ const PgSessionStore = connectPgSimple(session);
 
 function awaitPassportSession(storage_: any) {
   return (req: any, res: any, next: any) => {
-    passport.session()(req, res, async (err: any) => {
-      if (err) return next(err);
-      console.log("[AWAIT_SESSION] Session ID:", req.sessionID, "Session:", JSON.stringify(req.session));
-      if (!req.user && req.session?.passport?.user) {
-        const userId = req.session.passport.user;
-        try {
-          const user = await storage_.getUser(userId);
-          if (!user) {
-            console.log("[AWAIT_SESSION] User not found for ID:", userId);
-            return next();
+    try {
+      passport.session()(req, res, async (err: any) => {
+        if (err) return next(err);
+        console.log("[AWAIT_SESSION] Session ID:", req.sessionID, "Session:", JSON.stringify(req.session));
+        if (!req.user && req.session?.passport?.user) {
+          const userId = req.session.passport.user;
+          try {
+            const user = await storage_.getUser(userId);
+            if (!user) {
+              console.log("[AWAIT_SESSION] User not found for ID:", userId);
+              return next();
+            }
+            const { passwordHash, passwordResetToken, ...safeUser } = user;
+            req.user = safeUser;
+            console.log("[AWAIT_SESSION] Set req.user:", req.user.username);
+            next();
+          } catch (e) {
+            console.error("[AWAIT_SESSION] Error:", e);
+            next(e);
           }
-          const { passwordHash, passwordResetToken, ...safeUser } = user;
-          req.user = safeUser;
-          console.log("[AWAIT_SESSION] Set req.user:", req.user.username);
+        } else {
+          console.log("[AWAIT_SESSION] Skipping, req.user:", req.user?.username, "session.passport:", req.session?.passport);
           next();
-        } catch (e) {
-          console.error("[AWAIT_SESSION] Error:", e);
-          next(e);
         }
-      } else {
-        console.log("[AWAIT_SESSION] Skipping, req.user:", req.user?.username, "session.passport:", req.session?.passport);
-        next();
-      }
-    });
+      });
+    } catch (syncErr) {
+      console.error("[AWAIT_SESSION] Sync error:", syncErr);
+      next(syncErr);
+    }
   };
 }
 
