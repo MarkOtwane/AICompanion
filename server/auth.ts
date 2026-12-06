@@ -8,24 +8,31 @@ import { hashPassword, comparePassword } from "./password";
 
 const PgSessionStore = connectPgSimple(session);
 
-function awaitPassportSession() {
+function awaitPassportSession(storage_: any) {
   return (req: any, res: any, next: any) => {
-    passport.session()(req, res, (err: any) => {
+    passport.session()(req, res, async (err: any) => {
       if (err) return next(err);
+      console.log("[AWAIT_SESSION] Session ID:", req.sessionID, "Session:", JSON.stringify(req.session));
       if (!req.user && req.session?.passport?.user) {
         const userId = req.session.passport.user;
-        return new Promise<void>((resolve, reject) => {
-          passport.deserializeUser(userId, (err: any, user: any) => {
-            if (err) return reject(err);
-            req.user = user;
-            req.login(user, (loginErr: any) => {
-              if (loginErr) return reject(loginErr);
-              resolve();
-            });
-          });
-        }).then(() => next()).catch(next);
+        try {
+          const user = await storage_.getUser(userId);
+          if (!user) {
+            console.log("[AWAIT_SESSION] User not found for ID:", userId);
+            return next();
+          }
+          const { passwordHash, passwordResetToken, ...safeUser } = user;
+          req.user = safeUser;
+          console.log("[AWAIT_SESSION] Set req.user:", req.user.username);
+          next();
+        } catch (e) {
+          console.error("[AWAIT_SESSION] Error:", e);
+          next(e);
+        }
+      } else {
+        console.log("[AWAIT_SESSION] Skipping, req.user:", req.user?.username, "session.passport:", req.session?.passport);
+        next();
       }
-      next();
     });
   };
 }
@@ -58,7 +65,7 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
   );
 
   app.use(passport.initialize());
-  app.use(awaitPassportSession());
+  app.use(awaitPassportSession(storage_));
 
   passport.use(
     new LocalStrategy(
@@ -84,21 +91,10 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
   passport.serializeUser((user: any, done) => {
     done(null, user.id);
   });
-
-  passport.deserializeUser(async (id: number, done) => {
-    try {
-      console.log(`[DESERIALIZE] storage_ id: ${storage_.constructor.name}, users count: ${storage_.users?.length ?? 'N/A'}`);
-      const user = await storage_.getUser(id);
-      if (!user) return done(null, false);
-      const { passwordHash, passwordResetToken, ...safeUser } = user;
-      done(null, safeUser);
-    } catch (err) {
-      done(err);
-    }
-  });
 }
 
 export function requireAuth(req: any, res: any, next: any) {
+  console.log("[REQUIRE_AUTH] isAuthenticated:", req.isAuthenticated(), "user:", req.user ? req.user.username : "none");
   if (!req.isAuthenticated() || !req.user) {
     return res.status(401).json({ message: "Unauthorized" });
   }

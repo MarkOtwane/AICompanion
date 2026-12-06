@@ -78,7 +78,7 @@ describe("Auth integration (mock storage)", () => {
     const agent = request.agent(app);
     const hash = await hashPasswordHelper("Secret1234!");
     await storage.createUser({ username: "frank", passwordHash: hash });
-    console.log("[TEST] Created user frank, storage users:", storage.users.map(u => u.username));
+    console.log("[TEST] storage instanceId:", storage.instanceId, "users:", storage.users.length);
     const loginRes = await agent.post("/api/auth/login").send({ username: "frank", password: "Secret1234!" });
     console.log("[TEST] Login response:", loginRes.body);
     const me = await agent.get("/api/auth/me");

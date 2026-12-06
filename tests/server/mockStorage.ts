@@ -41,6 +41,8 @@ type Table<T> = T[];
  * integration tests without a real PostgreSQL database.
  */
 export class MockStorage implements IStorage {
+  private static instanceCounter = 0;
+  public readonly instanceId: number;
   users: Table<User> = [];
   applications: Table<Application> = [];
   userApplications: Table<UserApplication> = [];
@@ -58,6 +60,12 @@ export class MockStorage implements IStorage {
   messages: Table<DBMessage> = [];
 
   private seq = <T>(arr: Table<T>) => (arr.length ? Math.max(...arr.map((x: any) => x.id)) + 1 : 1);
+
+  constructor() {
+    MockStorage.instanceCounter++;
+    this.instanceId = MockStorage.instanceCounter;
+    console.log(`[MockStorage] Created instance #${this.instanceId}`);
+  }
 
   // ---- Users ----
   async getUser(id: number) {
