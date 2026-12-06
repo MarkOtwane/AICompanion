@@ -1,36 +1,50 @@
-import { vi } from "vitest";
+import { vi, afterEach } from "vitest";
 
 // In-memory session store backing connect-pg-simple so login sessions persist
 // across requests in tests without a real PostgreSQL database.
+const sessions = new Map<string, string>();
+
+function getSessionId(sql: string, params?: any[]): string | null {
+  // connect-pg-simple uses: SELECT sess FROM session WHERE sid = $1
+  // or: INSERT INTO session (sid, sess, expire) VALUES ($1, $2, $3)
+  // or: UPDATE session SET sess = $1, expire = $2 WHERE sid = $3
+  // or: DELETE FROM session WHERE sid = $1
+  const match = String(sql).match(/\$(\d+)/);
+  if (!match) return null;
+  const paramIndex = parseInt(match[1], 10) - 1;
+  return params?.[paramIndex] ?? null;
+}
+
 const fakePool = {
-  // Holds the single active session for the current test (enough for our
-  // single-user-per-test flows). connect-pg-simple's exact SQL/param order
-  // varies by version, so we sidestep sid-matching and just track the latest
-  // session payload.
   query: vi.fn(async (sql: string, params?: any[]) => {
-    const s = String(sql);
-    const sess = params?.[1];
-    // connect-pg-simple GET
-    if (s.trimStart().toUpperCase().startsWith("SELECT")) {
-      return { rows: lastSession ? [{ sess: lastSession }] : [] };
-    }
-    // connect-pg-simple INSERT / UPDATE upsert
-    if (sess) {
-      lastSession = sess;
+    const s = String(sql).trimStart().toUpperCase();
+    const sid = getSessionId(sql, params);
+
+    if (s.startsWith("SELECT")) {
+      if (sid && sessions.has(sid)) {
+        return { rows: [{ sess: sessions.get(sid) }] };
+      }
       return { rows: [] };
     }
-    // connect-pg-simple DESTROY
-    if (s.includes("DELETE")) {
-      lastSession = null;
+
+    if (s.startsWith("INSERT") || s.startsWith("UPDATE")) {
+      if (sid && params?.[1]) {
+        sessions.set(sid, params[1]);
+      }
       return { rows: [] };
     }
+
+    if (s.startsWith("DELETE")) {
+      if (sid) sessions.delete(sid);
+      return { rows: [] };
+    }
+
     return { rows: [] };
   }),
   connect: vi.fn(async () => ({ release: vi.fn() })),
   end: vi.fn(async () => {}),
   on: vi.fn(),
 };
-let lastSession: string | null = null;
 
 vi.mock("@neondatabase/serverless", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@neondatabase/serverless")>();
@@ -47,3 +61,8 @@ if (!process.env.DATABASE_URL) {
 // Rate limiting is disabled in the test environment.
 process.env.NODE_ENV = "test";
 process.env.SESSION_SECRET = "test-secret-do-not-use-in-production";
+
+// Reset sessions between tests
+afterEach(() => {
+  sessions.clear();
+});
