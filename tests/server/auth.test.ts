@@ -31,6 +31,7 @@ describe("Auth integration (mock storage)", () => {
   });
 
   it("registers a user and returns sanitized user (no passwordHash)", async () => {
+    console.log("[TEST 1] Using app with stack length:", app._router?.stack?.length);
     const res = await request(app)
       .post("/api/auth/register")
       .send({ username: "alice", email: "alice@example.com", password: "Secret1234!" });
