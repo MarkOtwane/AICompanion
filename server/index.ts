@@ -9,7 +9,6 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
 app.use((req, res, next) => {
-  console.error("[INDEX] Request:", req.method, req.path, "Cookie:", req.headers.cookie);
   next();
 });
 

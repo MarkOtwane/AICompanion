@@ -10,12 +10,6 @@ function makeApp(storage: MockStorage) {
   const app = express();
   app.use(express.json());
   app.use(express.urlencoded({ extended: false }));
-  
-  app.use((req, res, next) => {
-    console.log("[MAKEAPP] Request:", req.method, req.path, "Cookie:", req.headers.cookie);
-    next();
-  });
-  
   setupAuth(app, storage);
   registerRoutes(app, storage);
   return app;
@@ -31,7 +25,6 @@ describe("Auth integration (mock storage)", () => {
   });
 
   it("registers a user and returns sanitized user (no passwordHash)", async () => {
-    console.log("[TEST 1] Using app with stack length:", app._router?.stack?.length);
     const res = await request(app)
       .post("/api/auth/register")
       .send({ username: "alice", email: "alice@example.com", password: "Secret1234!" });
@@ -83,31 +76,24 @@ describe("Auth integration (mock storage)", () => {
 
   it("returns me after login (session persists)", async () => {
     const agent = request.agent(app);
-    console.log("[TEST] Using app with stack length:", app._router?.stack?.length);
     const hash = await hashPasswordHelper("Secret1234!");
     await storage.createUser({ username: "frank", passwordHash: hash });
-    console.log("[TEST] storage instanceId:", storage.instanceId, "users:", storage.users.length);
     const loginRes = await agent.post("/api/auth/login").send({ username: "frank", password: "Secret1234!" });
-    console.log("[TEST] Login response status:", loginRes.status, "cookie:", loginRes.headers["set-cookie"]);
-    console.log("[TEST] Making me request with agent...");
     const me = await agent.get("/api/auth/me");
-    console.log("[TEST] Me response status:", me.status, "body:", me.body);
     
     // Also test with direct request using the cookie
     const cookie = loginRes.headers["set-cookie"];
-    console.log("[TEST] Making me request with direct request and cookie...");
     const meDirect = await request(app)
       .get("/api/auth/me")
       .set("Cookie", cookie);
-    console.log("[TEST] Me direct response status:", meDirect.status, "body:", meDirect.body);
     
     // Test without cookie
-    console.log("[TEST] Making me request without cookie...");
     const meNoCookie = await request(app).get("/api/auth/me");
-    console.log("[TEST] Me no-cookie response status:", meNoCookie.status, "body:", meNoCookie.body);
     
     expect(me.status).toBe(200);
     expect(me.body.user.username).toBe("frank");
+    expect(meDirect.status).toBe(200);
+    expect(meNoCookie.status).toBe(401);
   });
 
   it("password reset request returns success without revealing existence", async () => {

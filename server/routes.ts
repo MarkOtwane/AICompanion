@@ -149,7 +149,6 @@ export async function registerRoutes(app: Express, storage_ = defaultStorage): P
   });
 
   app.get("/api/auth/me", requireAuth, (req: any, res) => {
-    console.log("[ME] req.user:", req.user?.username, "isAuthenticated:", req.isAuthenticated());
     if (!req.user || !isUser(req.user)) {
       return res.status(401).json({ message: "Unauthorized" });
     }
