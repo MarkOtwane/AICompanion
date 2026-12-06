@@ -355,7 +355,7 @@ export class MockStorage implements IStorage {
     return list.sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime());
   }
   async getActiveGamingSession(userId: number) {
-    const sessions = this.getGamingSessionsByUser(userId);
+    const sessions = await this.getGamingSessionsByUser(userId);
     return sessions.find((s) => s.endedAt === null || s.endedAt === undefined);
   }
   async endGamingSession(id: number, minutes: number, breakReminders: number) {

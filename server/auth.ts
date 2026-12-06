@@ -8,6 +8,28 @@ import { hashPassword, comparePassword } from "./password";
 
 const PgSessionStore = connectPgSimple(session);
 
+function awaitPassportSession() {
+  return (req: any, res: any, next: any) => {
+    passport.session()(req, res, (err: any) => {
+      if (err) return next(err);
+      if (!req.user && req.session?.passport?.user) {
+        const userId = req.session.passport.user;
+        return new Promise<void>((resolve, reject) => {
+          passport.deserializeUser(userId, (err: any, user: any) => {
+            if (err) return reject(err);
+            req.user = user;
+            req.login(user, (loginErr: any) => {
+              if (loginErr) return reject(loginErr);
+              resolve();
+            });
+          });
+        }).then(() => next()).catch(next);
+      }
+      next();
+    });
+  };
+}
+
 export function setupAuth(app: any, storage_ = defaultStorage) {
   const sessionStore =
     process.env.NODE_ENV === "test"
@@ -36,7 +58,7 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
   );
 
   app.use(passport.initialize());
-  app.use(passport.session());
+  app.use(awaitPassportSession());
 
   passport.use(
     new LocalStrategy(
