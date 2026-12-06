@@ -87,9 +87,9 @@ export function setupAuth(app: any, storage_ = defaultStorage) {
 
   passport.deserializeUser(async (id: number, done) => {
     try {
+      console.log(`[DESERIALIZE] storage_ id: ${storage_.constructor.name}, users count: ${storage_.users?.length ?? 'N/A'}`);
       const user = await storage_.getUser(id);
       if (!user) return done(null, false);
-      // strip sensitive fields before attaching to session
       const { passwordHash, passwordResetToken, ...safeUser } = user;
       done(null, safeUser);
     } catch (err) {
