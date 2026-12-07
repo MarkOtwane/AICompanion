@@ -656,8 +656,7 @@ export async function registerRoutes(app: Express, storage_ = defaultStorage): P
         })
         .parse(req.body);
 
-      const allSessions = await storage_.getActivitySessionsByUser(req.user.id);
-      const found = allSessions.find((s) => s.id === sessionId);
+      const found = await storage_.getActivitySessionById(sessionId);
       if (!found) {
         return res.status(404).json({ message: "Session not found" });
       }

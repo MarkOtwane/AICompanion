@@ -295,6 +295,9 @@ export class MockStorage implements IStorage {
   async getActivitySessionsByActivity(activityId: number) {
     return this.activitySessions.filter((s) => s.activityId === activityId);
   }
+  async getActivitySessionById(id: number) {
+    return this.activitySessions.find((s) => s.id === id);
+  }
   async getActivitySessionsByUser(userId: number, start?: Date, end?: Date) {
     const actIds = new Set(this.activities.filter((a) => a.userId === userId).map((a) => a.id));
     let list = this.activitySessions.filter((s) => actIds.has(s.activityId));
@@ -309,8 +312,14 @@ export class MockStorage implements IStorage {
   async endActivitySession(id: number, elapsedMinutes: number) {
     const idx = this.activitySessions.findIndex((s) => s.id === id);
     if (idx === -1) return undefined;
-    this.activitySessions[idx] = { ...this.activitySessions[idx], endedAt: new Date(), elapsedMinutes };
-    return this.activitySessions[idx];
+    const activityId = this.activitySessions[idx].activityId;
+    const now = new Date();
+    this.activitySessions = this.activitySessions.map((s) =>
+      s.activityId === activityId && (s.endedAt === null || s.endedAt === undefined)
+        ? { ...s, endedAt: now, elapsedMinutes: s.id === id ? elapsedMinutes : (s.elapsedMinutes ?? 0) }
+        : s
+    );
+    return this.activitySessions.find((s) => s.id === id);
   }
   async verifyActivitySession(id: number, method: string, evidence?: string) {
     const idx = this.activitySessions.findIndex((s) => s.id === id);
@@ -489,7 +498,8 @@ export class MockStorage implements IStorage {
       if (app?.category === "social") social += u.minutesUsed;
       if (app?.category === "gaming") gaming += u.minutesUsed;
     }
-    const sessions = await this.getActivitySessionsByUser(userId, date);
+    const startOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const sessions = await this.getActivitySessionsByUser(userId, startOfDay);
     const verified = sessions.filter((s) => s.verified);
     const productive = verified.reduce((acc, s) => acc + s.elapsedMinutes, 0);
     const acts = await this.getActivities(userId);

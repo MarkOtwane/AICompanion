@@ -96,6 +96,7 @@ export interface IStorage {
   // --- Activity sessions ---
   createActivitySession(session: InsertActivitySession): Promise<ActivitySession>;
   getActivitySessionsByActivity(activityId: number): Promise<ActivitySession[]>;
+  getActivitySessionById(id: number): Promise<ActivitySession | undefined>;
   getActivitySessionsByUser(userId: number, start?: Date, end?: Date): Promise<ActivitySession[]>;
   getActiveSession(activityId: number): Promise<ActivitySession | undefined>;
   endActivitySession(id: number, elapsedMinutes: number): Promise<ActivitySession | undefined>;
@@ -454,6 +455,11 @@ export class DatabaseStorage implements IStorage {
       .from(activitySessions)
       .where(eq(activitySessions.activityId, activityId))
       .orderBy(desc(activitySessions.startedAt));
+  }
+
+  async getActivitySessionById(id: number): Promise<ActivitySession | undefined> {
+    const [session] = await db.select().from(activitySessions).where(eq(activitySessions.id, id));
+    return session;
   }
 
   async getActivitySessionsByUser(userId: number, start?: Date, end?: Date): Promise<ActivitySession[]> {
